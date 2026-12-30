@@ -10,6 +10,7 @@ import 'package:lichess_mobile/src/utils/l10n.dart';
 import 'package:lichess_mobile/src/utils/l10n_context.dart';
 import 'package:lichess_mobile/src/utils/lichess_assets.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
+import 'package:lichess_mobile/src/utils/system.dart';
 import 'package:lichess_mobile/src/view/team/team_channel_screen.dart';
 import 'package:lichess_mobile/src/widgets/adaptive_bottom_sheet.dart';
 import 'package:lichess_mobile/src/widgets/feedback.dart';
@@ -20,7 +21,6 @@ import 'package:lichess_mobile/src/widgets/network_image.dart';
 import 'package:lichess_mobile/src/widgets/platform.dart';
 import 'package:lichess_mobile/src/widgets/team.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class const TeamUpdatesScreen({super.key}) extends ConsumerWidget {
   static Route<dynamic> buildRoute() {
@@ -73,7 +73,18 @@ class const _ChannelsList({required final IList<TeamUpdatesByTeam> teams}) exten
                       ),
                       const SizedBox(height: 16),
                       TextButton.icon(
-                        onPressed: () => launchUrl(lichessUri('/team/all')),
+                        onPressed: () async {
+                          final launched = await System.instance.openInBrowser(
+                            lichessUri('/team/all'),
+                          );
+                          if (!launched && context.mounted) {
+                            showSnackBar(
+                              context,
+                              context.l10n.mobileSomethingWentWrong,
+                              type: SnackBarType.error,
+                            );
+                          }
+                        },
                         icon: const OpenInNewIcon(),
                         label: const Text('Join teams'),
                       ),

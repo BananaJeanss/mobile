@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1234,6 +1236,85 @@ void main() {
           .removeCurrentSnackBar();
       await tester.pumpAndSettle();
       expect(find.textContaining('Invalid FEN'), findsNothing);
+    });
+  });
+
+  group('browser fallback', () {
+    const systemChannel = MethodChannel('mobile.lichess.org/system');
+
+    List<MethodCall> mockAndroidSystemChannel({bool launched = true}) {
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        systemChannel,
+        (call) async {
+          calls.add(call);
+          return launched;
+        },
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          systemChannel,
+          null,
+        );
+        debugDefaultTargetPlatformOverride = null;
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      return calls;
+    }
+
+    testWidgets('opens an unresolved /team/all link in the system browser on Android', (
+      tester,
+    ) async {
+      final calls = mockAndroidSystemChannel();
+
+      await triggerAppLink(tester, Uri.parse('https://lichess.org/team/all'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('test link'), findsOneWidget);
+      expect(calls, hasLength(1));
+      expect(calls.single.method, 'openInBrowser');
+      expect(calls.single.arguments, {'url': 'https://lichess.org/team/all'});
+    });
+
+    testWidgets('opens an unresolved cold-start app link in the browser', (tester) async {
+      final calls = mockAndroidSystemChannel();
+      final uri = Uri.parse('https://lichess.org/team/all');
+      final navigatorKey = GlobalKey<NavigatorState>();
+
+      final mockAppLinks = MockAppLinks();
+      when(() => mockAppLinks.uriLinkStream).thenAnswer((_) => Stream.value(uri));
+
+      final app = await makeTestProviderScope(
+        tester,
+        overrides: {
+          currentNavigatorKeyProvider: currentNavigatorKeyProvider.overrideWithValue(navigatorKey),
+          appLinksServiceProvider: appLinksServiceProvider.overrideWith((ref) {
+            final service = AppLinksService(ref, appLinks: mockAppLinks);
+            ref.onDispose(service.dispose);
+            return service;
+          }),
+        },
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const _ColdStartLauncher(),
+        ),
+      );
+      await tester.pumpWidget(app);
+      await tester.pumpAndSettle();
+
+      expect(calls, hasLength(1));
+      expect(calls.single.method, 'openInBrowser');
+      expect(calls.single.arguments, {'url': 'https://lichess.org/team/all'});
+    });
+
+    testWidgets('does not pass non-http links to the browser', (tester) async {
+      final calls = mockAndroidSystemChannel();
+
+      await triggerAppLink(tester, Uri.parse('org.lichess.mobile://unknown'));
+      await tester.pumpAndSettle();
+
+      expect(calls, isEmpty);
     });
   });
 }

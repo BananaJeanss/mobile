@@ -1,11 +1,13 @@
 package org.lichess.mobileV2
 
 import android.app.ActivityManager
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -104,6 +106,16 @@ class MainActivity: FlutterActivity() {
           "getDefaultBrowser" -> {
             result.success(getDefaultBrowserInfo())
           }
+          // Opens a URL in the default browser, targeting the browser package explicitly so that
+          // Android App Links do not route it back into this app.
+          "openInBrowser" -> {
+            val url = call.argument<String>("url")
+            if (url == null) {
+              result.error("bad_args", "Missing url argument", null)
+            } else {
+              result.success(openInBrowser(url))
+            }
+          }
           // "getAvailableRam" -> {
           //   val memoryInfo = getAvailableMemory()
           //   val availMemInMb = memoryInfo.availMem / 1048576L
@@ -160,6 +172,36 @@ private fun decodeExclusionRects(inputRects: List<Map<String, Int>>): List<Rect>
     return ActivityManager.MemoryInfo().also { memoryInfo ->
         activityManager.getMemoryInfo(memoryInfo)
     }
+  }
+
+  private fun openInBrowser(url: String): Boolean {
+    val uri = Uri.parse(url)
+    val scheme = uri.scheme
+    if (scheme != "http" && scheme != "https") return false
+    val browserPackage = defaultBrowserPackage() ?: return false
+    return try {
+      // Setting the package restricts the intent to the browser, so Android does not resolve it
+      // to this app's App Link handler (which would drop the link for unhandled paths).
+      val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(browserPackage)
+      startActivity(intent)
+      true
+    } catch (e: Exception) {
+      Log.w("SystemChannel", "Failed to open $url in the default browser", e)
+      false
+    }
+  }
+
+  private fun defaultBrowserPackage(): String? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val roleManager = getSystemService(RoleManager::class.java)
+      roleManager?.getRoleHolders(RoleManager.ROLE_BROWSER)?.firstOrNull()?.let { return it }
+    }
+    // Fall back to resolving a URL that is not claimed by an app link, which yields the browser.
+    val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+    return packageManager
+      .resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+      ?.activityInfo
+      ?.packageName
   }
 
   private fun getDefaultBrowserInfo(): Map<String, String?>? {

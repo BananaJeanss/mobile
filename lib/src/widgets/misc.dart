@@ -2,8 +2,8 @@ import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/gestures.dart';
 import 'package:lichess_mobile/src/styles/lichess_icons.dart';
 import 'package:lichess_mobile/src/utils/l10n_context.dart';
+import 'package:lichess_mobile/src/utils/system.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class const AppBarLichessTitle({super.key, final double iconSize = 24}) extends StatelessWidget {
   @override
@@ -77,7 +77,7 @@ class _LichessMessageState() extends State<LichessMessage> {
   }
 
   void _handleTap() {
-    launchUrl(Uri.parse('https://lichess.org/features'));
+    System.instance.openInBrowser(Uri.parse('https://lichess.org/features'));
   }
 
   @override

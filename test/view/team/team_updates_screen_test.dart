@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:lichess_mobile/src/constants.dart';
 import 'package:lichess_mobile/src/model/common/id.dart';
 import 'package:lichess_mobile/src/model/team/team.dart';
 import 'package:lichess_mobile/src/network/http.dart';
@@ -418,5 +421,102 @@ void main() {
         expect(find.byType(TeamUpdateNextPageTile), findsNothing);
       },
     );
+  });
+
+  group('TeamUpdatesScreen empty state', () {
+    const emptyUpdatesJson = '''
+        {
+        "byTeam": [],
+        "updates": {
+          "currentPage": 1,
+          "maxPerPage": 6,
+          "nbPages": 1,
+          "nbResults": 0,
+          "nextPage": null,
+          "previousPage": null,
+          "currentPageResults": []
+        }
+        }
+        ''';
+
+    Future<void> pumpEmptyState(WidgetTester tester) async {
+      final mockClient = MockClient((request) {
+        if (request.url.path == '/team/updates') {
+          return mockResponse(emptyUpdatesJson, 200);
+        }
+        return mockResponse('', 404);
+      });
+
+      final app = await makeTestProviderScopeApp(
+        tester,
+        home: const TeamUpdatesScreen(),
+        authUser: fakeAuthUser,
+        overrides: {
+          httpClientFactoryProvider: httpClientFactoryProvider.overrideWith((ref) {
+            return FakeHttpClientFactory(() => mockClient);
+          }),
+        },
+      );
+
+      await tester.pumpWidget(app);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Join teams opens the teams page in the system browser on Android', (
+      WidgetTester tester,
+    ) async {
+      const systemChannel = MethodChannel('mobile.lichess.org/system');
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        systemChannel,
+        (call) async {
+          calls.add(call);
+          return true;
+        },
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          systemChannel,
+          null,
+        );
+        debugDefaultTargetPlatformOverride = null;
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+
+      await pumpEmptyState(tester);
+
+      expect(find.text('Join teams'), findsOneWidget);
+      await tester.tap(find.text('Join teams'));
+      await tester.pumpAndSettle();
+
+      expect(calls, hasLength(1));
+      expect(calls.single.method, 'openInBrowser');
+      expect(calls.single.arguments, {'url': 'https://$kLichessHost/team/all'});
+    });
+
+    testWidgets('Join teams shows an error when no browser can be opened', (
+      WidgetTester tester,
+    ) async {
+      const systemChannel = MethodChannel('mobile.lichess.org/system');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        systemChannel,
+        (call) async => false,
+      );
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          systemChannel,
+          null,
+        );
+        debugDefaultTargetPlatformOverride = null;
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+
+      await pumpEmptyState(tester);
+
+      await tester.tap(find.text('Join teams'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Something went wrong.'), findsOneWidget);
+    });
   });
 }

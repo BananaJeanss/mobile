@@ -27,6 +27,7 @@ import 'package:lichess_mobile/src/network/http.dart';
 import 'package:lichess_mobile/src/service/challenge_service.dart';
 import 'package:lichess_mobile/src/tab_navigation.dart';
 import 'package:lichess_mobile/src/utils/navigation.dart';
+import 'package:lichess_mobile/src/utils/system.dart';
 import 'package:lichess_mobile/src/view/analysis/analysis_screen.dart';
 import 'package:lichess_mobile/src/view/board_editor/board_editor_screen.dart';
 import 'package:lichess_mobile/src/view/broadcast/broadcast_game_screen.dart';
@@ -124,8 +125,9 @@ class AppLinksService(final Ref ref, {AppLinks? appLinks}) {
       return;
     }
     if (context != null && context.mounted) {
-      // For app deep links, we don't want to allow falling back to the browser as it might trigger an infinite loop if the app isn't properly handling the link
-      await handleAppLink(context, uri, animated: animated, allowBrowserFallback: false);
+      // Unresolved links are handed to the browser, which on Android is explicitly targeted at
+      // the browser package so it cannot route the link back into the app in a loop.
+      await handleAppLink(context, uri, animated: animated);
     }
   }
 
@@ -416,12 +418,9 @@ class AppLinksService(final Ref ref, {AppLinks? appLinks}) {
   }
 
   /// Handles an app link [Uri] by navigating to the corresponding screen(s).
-  Future<void> handleAppLink(
-    BuildContext context,
-    Uri uri, {
-    bool animated = true,
-    bool allowBrowserFallback = true,
-  }) async {
+  ///
+  /// A link that cannot be resolved is opened in the system browser instead of being dropped.
+  Future<void> handleAppLink(BuildContext context, Uri uri, {bool animated = true}) async {
     final routes = await resolveAppLinkUri(context, uri);
     if (!context.mounted) return;
 
@@ -434,8 +433,11 @@ class AppLinksService(final Ref ref, {AppLinks? appLinks}) {
       final isChallengeLink = await _tryResolveChallengeLink(context, uri);
       if (isChallengeLink) return;
 
-      if (allowBrowserFallback) {
-        launchUrl(uri);
+      if (uri.scheme == 'http' || uri.scheme == 'https') {
+        final launched = await System.instance.openInBrowser(uri);
+        if (!launched) {
+          _logger.warning('Could not resolve or open app link $uri');
+        }
       } else {
         _logger.warning('Could not resolve app link $uri');
       }
